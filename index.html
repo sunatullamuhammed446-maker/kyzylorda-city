@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Kyzylorda City</title>
+<meta name="claude:search" content="Kyzylorda City: жоғарыдан қараған түрлі-түсті қала, көрермендердің үйлері салынады. Қаланы жылжытып, үлкейтіп, үйді ник бойынша іздеуге болады. An isometric city where TikTok viewers find their house by nickname.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#15304a}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.ui{position:fixed}
+#top{left:12px;top:12px;pointer-events:none}
+h1{color:#fff;font-size:26px;text-shadow:0 2px 8px #0007}
+#pop{display:inline-block;background:#15304a;color:#fff;border-radius:10px;padding:6px 12px;margin-top:4px;font-size:14px}
+#pop b{color:#ffc93c}
+#side{right:12px;top:12px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.card{background:#fffdf6;border-radius:12px;box-shadow:0 3px 12px #0003}
+button{font:700 15px system-ui,sans-serif;border:0;background:none;color:#15304a;cursor:pointer;border-radius:10px;padding:10px 14px}
+#time{display:flex;padding:4px}
+#time button{padding:8px 11px}
+button.on{background:#15304a;color:#fff}
+#bottom{left:12px;right:12px;bottom:14px;max-width:520px;margin:auto;display:flex;flex-direction:column;gap:8px}
+#get{background:#d8453e;color:#fff;padding:15px;font-size:17px}
+form{display:flex;padding:6px;gap:6px}
+input{flex:1;min-width:0;border:0;background:none;font-size:16px;padding:0 10px;outline:0;color:#15304a}
+#go{background:#ffc93c}
+#msg{align-self:center;background:#15304ae6;color:#fff;border-radius:10px;padding:8px 14px;font-size:14px}
+#msg:empty,[hidden]{display:none!important}
+#modal{inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:20px;z-index:2}
+#modal .card{max-width:360px;padding:20px;line-height:1.5}
+#modal ol{margin:10px 0 14px 20px}
+#tt{display:block;text-align:center;background:#fe2c55;color:#fff;text-decoration:none;font-weight:700;padding:12px;border-radius:10px;margin-bottom:6px}
+#close{width:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="ui" id="top"><h1>Қызылорда</h1><div id="pop">Тұрғын: <b></b></div></div>
+<div class="ui" id="side">
+ <div class="card" id="time"><button class="on">Күн</button><button>Кеш</button><button>Түн</button></div>
+ <button class="card" id="snowb">❄ Қар</button>
+ <button class="card" id="center">Орталық</button>
+</div>
+<div class="ui" id="bottom">
+ <div id="msg"></div>
+ <button class="card" id="get">Үй алу</button>
+ <form class="card" id="f"><input id="q" placeholder="Үйді ник бойынша іздеу" aria-label="Ник"><button id="go">Іздеу</button></form>
+</div>
+<div class="ui" id="modal" hidden><div class="card">
+ <b>Үйді қалай алуға болады?</b>
+ <ol><li>TikTok-та жазыл</li><li>Комментке «маған мынандай үй салып бер» деп жаз</li><li>Үйің қалаға қосылады, нигіңмен іздеп тап</li></ol>
+ <a id="tt" target="_blank" rel="noopener">@sunatulovv-ға жазылу</a>
+ <button id="close">Жабу</button>
+</div></div>
+<script>
+// ===== ОСЫ ЖЕРДІ ӨЗГЕРТЕСІЗ =====
+const TIKTOK = "sunatulovv";
+// Әр жолға бір үй:  Ник, үй түрі (1-4), түсі
+// 1 — ауыл үйі, 2 — екі қабатты, 3 — сарай, 4 — киіз үй
+const HOUSES = `
+Айгерім (мысал), 2, қызғылт
+Нұрлан (мысал), 1, көк
+Дана (мысал), 3, сары
+Ерасыл (мысал), 4, ақ
+`;
+// =================================
+const COLORS={"қызыл":"#e5605a","қызғылт":"#f2a0bb","көк":"#6aa5e8","сары":"#f5cd55","жасыл":"#6cc596","ақ":"#f4f1e8","қара":"#555c6b","күлгін":"#a98ae0","қоңыр":"#b58763"};
+const $=id=>document.getElementById(id);
+const cv=$("c"),g=cv.getContext("2d");
+const N=36,W=32,H=16;
+let cam={x:0,y:N*H,z:innerWidth<700?.8:1.1},W0,H0,night=0,snowOn=false,found=null;
+const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16),dim=[1,.82,.45][night];
+ const t=[(n>>16)&255,(n>>8)&255,n&255].map((v,i)=>Math.min(255,v*f*dim*(night==1?[1.12,.96,.86][i]:night==2?[.85,.95,1.25][i]:1))|0);return `rgb(${t})`};
+const P=(x,y,z=0)=>[(x-y)*W,(x+y)*H-z];
+function poly(pts,col){g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fillStyle=col;g.fill()}
+const tile=(x,y,w,d,col,z=0)=>poly([P(x,y,z),P(x+w,y,z),P(x+w,y+d,z),P(x,y+d,z)],col);
+function box(x,y,w,d,z,h,col){
+ poly([P(x,y+d,z),P(x+w,y+d,z),P(x+w,y+d,z+h),P(x,y+d,z+h)],shade(col,.92));
+ poly([P(x+w,y,z),P(x+w,y+d,z),P(x+w,y+d,z+h),P(x+w,y,z+h)],shade(col,.72));
+ tile(x,y,w,d,shade(col,1.06),z+h);
+}
+function windows(x,y,w,d,h,floors,cols){
+ const lit=night==2?"#ffe08a":night?"#ffd9a0":"#3d5c7a";
+ for(let f=0;f<floors;f++)for(let i=0;i<cols;i++){
+  const a=(i+.25)/cols,b=(i+.7)/cols,z=h/floors*f+h/floors*.3,t=z+h/floors*.45;
+  poly([P(x+w*a,y+d,z),P(x+w*b,y+d,z),P(x+w*b,y+d,t),P(x+w*a,y+d,t)],lit);
+  poly([P(x+w,y+d*a,z),P(x+w,y+d*b,z),P(x+w,y+d*b,t),P(x+w,y+d*a,t)],lit);
+ }
+}
+function roof(x,y,w,d,z,h,col){
+ const a=P(x,y,z),b=P(x+w,y,z),c=P(x+w,y+d,z),e=P(x,y+d,z),r=P(x,y+d/2,z+h),s=P(x+w,y+d/2,z+h);
+ poly([a,b,s,r],shade(col,.8));poly([b,c,s],shade(col,.68));poly([e,c,s,r],shade(snowOn?"#eef3f7":col,1));
+}
+function house(x,y,type,col){
+ const rc=["#c4553f","#5d6e8c","#b4533f"][(x*3+y)%3];
+ if(type==4){
+  const [cx,cy]=P(x+.5,y+.5);
+  g.fillStyle=shade(col,.9);g.beginPath();g.ellipse(cx,cy,20,10,0,0,Math.PI);g.lineTo(cx-20,cy-12);g.lineTo(cx+20,cy-12);g.fill();
+  g.fillStyle=shade(snowOn?"#ffffff":col,1.02);g.beginPath();g.ellipse(cx,cy-12,20,16,0,Math.PI,0);g.ellipse(cx,cy-12,20,8,0,0,Math.PI);g.fill();
+  g.fillStyle=shade("#c0392b",1);g.fillRect(cx-20,cy-13,40,3);g.fillStyle=shade("#7a4b2a",1);g.fillRect(cx-4,cy-2,8,12);return;
+ }
+ if(type==3){
+  box(x+.15,y+.15,.7,.7,0,24,col);windows(x+.15,y+.15,.7,.7,24,1,2);
+  [[.05,.6],[.6,.05],[.6,.6]].forEach(([a,b])=>{box(x+a,y+b,.35,.35,0,36,col);roof(x+a,y+b,.35,.35,36,16,"#7d5ac4")});return;
+ }
+ const h=type==2?28:15;
+ box(x+.18,y+.22,.64,.56,0,h,col);windows(x+.18,y+.22,.64,.56,h,type==2?2:1,2);roof(x+.12,y+.16,.76,.68,h,13,rc);
+}
+function tree(x,y){const [a,b]=P(x,y);g.fillStyle=shade("#7a5236",1);g.fillRect(a-1,b-7,2,7);g.fillStyle=shade(snowOn?"#dfeee8":"#5f9f56",1);g.beginPath();g.arc(a,b-11,6,0,7);g.fill()}
+function tower(x,y,h,col){box(x+.15,y+.15,.7,.7,0,h,col);windows(x+.15,y+.15,.7,.7,h,h/13|0,3);box(x+.3,y+.3,.4,.4,h,5,"#dfe6ea")}
+function monument(){
+ const c=N/2,[a,b]=P(c,c);
+ [["#e9e2cf",96],["#cbb98a",70],["#e9e2cf",52],["#5fb4d6",30]].forEach(([col,r])=>{g.fillStyle=shade(col,1);g.beginPath();g.ellipse(a,b,r,r/2,0,0,7);g.fill()});
+ box(c-.45,c-.45,.9,.9,0,18,"#d9d3c4");box(c-.2,c-.2,.4,.4,18,105,"#f2efe6");
+ g.fillStyle=shade("#e7ae2c",1);g.beginPath();g.arc(a,b-138,15,0,7);g.fill();g.strokeStyle=shade("#fff1b8",1);g.lineWidth=2;g.beginPath();g.ellipse(a,b-138,23,7,-.35,0,7);g.stroke();
+}
+// ----- қала картасы -----
+const isRoad=(x,y)=>x%6==0||y%4==0;
+const mid=(x,y)=>Math.abs(x-N/2)<4&&Math.abs(y-N/2)<4;
+const dist=(x,y)=>Math.hypot(x+.5-N/2,y+.5-N/2);
+const slots=[];
+for(let y=1;y<N;y++)for(let x=1;x<N;x++)if(!isRoad(x,y)&&!mid(x,y))slots.push([x,y]);
+slots.sort((a,b)=>dist(...a)-dist(...b));
+const towers=(x,y)=>x<N/2-3&&y<N/2-3&&x>5&&y>3;
+const free=slots.filter(([x,y])=>!towers(x,y)&&x+y>=N-2);
+const map=new Map(),names=[];
+HOUSES.split("\n").filter(l=>l.trim()).forEach((l,i)=>{
+ const [name,type,color]=l.split(",").map(s=>(s||"").trim()),s=free[i*3]||free[i];
+ if(!s)return;
+ const h={name,x:s[0],y:s[1],type:+type||1,color:COLORS[color.toLowerCase()]||COLORS["көк"]};
+ names.push(h);map.set(s+"",h);
+});
+$("pop").querySelector("b").textContent=names.length;
+const filler=Object.values(COLORS).slice(0,6);
+function cell(x,y){
+ const k=(x*7+y*13)%17,own=map.get(x+","+y);
+ if(own)return house(x,y,own.type,own.color);
+ if([[1,1],[1,0],[0,1]].some(([a,b])=>map.has((x-a)+","+(y-b))))return tree(x+.5,y+.6);
+ if(towers(x,y))return k<12?tower(x,y,40+k*6,["#9fc0d8","#d8d3c3","#8fb0c4","#e0b97a"][k%4]):tree(x+.5,y+.5);
+ if(x==7&&y==25){box(x+.05,y+.1,1.9,.8,0,30,"#f1f1ec");windows(x+.05,y+.1,1.9,.8,30,3,6);const [a,b]=P(x+1,y+.5,44);g.fillStyle=shade("#d8453e",1);g.fillRect(a-3,b-9,6,18);g.fillRect(a-9,b-3,18,6);return}
+ if(x==8&&y==25)return;
+ if(k==3||k==11){tree(x+.3,y+.4);tree(x+.7,y+.7);return}
+ house(x,y,k==5?4:k%3==0?2:1,filler[(x+y*5)%6]);
+}
+function draw(t){
+ g.setTransform(1,0,0,1,0,0);
+ const sky=[["#9fcbe0","#e9e3cb"],["#f0a46b","#e8c9a0"],["#0c1634","#2b3a5e"]][night],gr=g.createLinearGradient(0,0,0,cv.height);
+ gr.addColorStop(0,sky[0]);gr.addColorStop(.6,sky[1]);g.fillStyle=gr;g.fillRect(0,0,cv.width,cv.height);
+ const k=cam.z*devicePixelRatio;
+ g.setTransform(k,0,0,k,cv.width/2-cam.x*k,cv.height/2-cam.y*k);
+ tile(-14,-14,N+28,N+28,shade("#ddcc9c",1));
+ tile(0,0,N,N,shade(snowOn?"#eef2f4":"#a9c98a",1));
+ tile(-7,-9,3,N+18,shade(snowOn?"#b9d6e8":"#5ea9cc",1));tile(-9,-7,N+18,3,shade(snowOn?"#b9d6e8":"#5ea9cc",1));
+ for(let i=0;i<=N;i+=6)tile(i+.08,0,.84,N+1,shade("#7d828a",1));
+ for(let i=0;i<=N;i+=4)tile(0,i+.08,N+1,.84,shade("#7d828a",1));
+ const vw=innerWidth/2/cam.z+110,vh=innerHeight/2/cam.z+180;
+ for(let s=0;s<2*N;s++)for(let x=Math.max(0,s-N+1);x<=Math.min(N-1,s);x++){
+  const y=s-x;
+  if(x==N/2&&y==N/2)monument();
+  const [a,b]=P(x,y);if(Math.abs(a-cam.x)>vw||Math.abs(b-cam.y)>vh)continue;
+  if(!isRoad(x,y)&&!mid(x,y))cell(x,y);
+ }
+ for(let i=0;i<14;i++){const along=(t/900+i*7.3)%N,[a,b]=i%2?P((i%6)*6+.5,along):P(along,(i%9)*4+.5);g.fillStyle=shade(filler[i%6],.9);g.fillRect(a-5,b-7,10,6)}
+ [[8,18,0],[30,12,2],[20,32,4]].forEach(([x,y,c])=>{const [a,b]=P(x,y,190+Math.sin(t/900+c)*8);g.fillStyle=shade(filler[c],1);g.beginPath();g.arc(a,b,17,0,7);g.fill();g.fillStyle=shade("#fff6dd",1);g.beginPath();g.ellipse(a,b,6,17,0,0,7);g.fill();g.fillStyle=shade("#8a5a33",1);g.fillRect(a-4,b+23,8,6)});
+ g.font="700 12px system-ui";g.textAlign="center";
+ names.forEach(h=>{
+  const [a,b]=P(h.x+.5,h.y+.5,h.type==3?70:h.type==2?58:42),on=h===found,w=g.measureText(h.name).width+14,up=on?Math.sin(t/200)*5:0;
+  g.fillStyle=on?"#ffc93c":"#fffdf6";g.beginPath();g.rect(a-w/2,b-17+up,w,19);g.fill();poly([[a-5,b+2+up],[a+5,b+2+up],[a,b+8+up]],g.fillStyle);
+  g.fillStyle="#15304a";g.fillText(h.name,a,b-3+up);
+  if(on){const [c,d]=P(h.x+.5,h.y+.5);g.strokeStyle="#ffc93c";g.lineWidth=3;g.beginPath();g.ellipse(c,d,30,15,0,0,7);g.stroke()}
+ });
+ if(snowOn){g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);g.fillStyle="#fff";for(let i=0;i<130;i++){g.beginPath();g.arc((i*97+Math.sin(t/900+i)*25)%innerWidth,(i*53+t/(18+i%12))%innerHeight,1+i%3*.7,0,7);g.fill()}}
+}
+function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio}
+addEventListener("resize",resize);resize();
+let last=0;(function loop(t){if(t-last>32){draw(t||0);last=t}requestAnimationFrame(loop)})(0);
+// ----- жылжыту және үлкейту -----
+const pts=new Map();let pinch=0;
+const clamp=()=>{cam.x=Math.max(-N*W,Math.min(N*W,cam.x));cam.y=Math.max(0,Math.min(2*N*H,cam.y));cam.z=Math.max(.45,Math.min(2.6,cam.z))};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);pinch=0};
+cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+cv.onpointermove=e=>{
+ const p=pts.get(e.pointerId);if(!p)return;
+ const n=[e.clientX,e.clientY];
+ if(pts.size==1){cam.x-=(n[0]-p[0])/cam.z;cam.y-=(n[1]-p[1])/cam.z}
+ pts.set(e.pointerId,n);
+ if(pts.size==2){const [a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)cam.z*=d/pinch;pinch=d}
+ clamp();
+};
+cv.addEventListener("wheel",e=>{e.preventDefault();cam.z*=e.deltaY<0?1.1:.9;clamp()},{passive:false});
+[...$("time").children].forEach((b,i,all)=>b.onclick=()=>{night=i;[...$("time").children].forEach(x=>x.classList.toggle("on",x===b))});
+$("snowb").onclick=e=>{snowOn=!snowOn;e.target.classList.toggle("on",snowOn)};
+$("center").onclick=()=>{cam.x=0;cam.y=N*H;cam.z=innerWidth<700?.8:1.1};
+$("get").onclick=()=>$("modal").hidden=false;
+$("close").onclick=()=>$("modal").hidden=true;
+$("tt").href="https://www.tiktok.com/@"+TIKTOK;
+const norm=s=>s.toLowerCase().replace("(мысал)","").replace("@","").trim();
+$("f").onsubmit=e=>{
+ e.preventDefault();const q=norm($("q").value);
+ found=q?names.find(h=>norm(h.name)==q)||names.find(h=>norm(h.name).includes(q))||null:null;
+ $("msg").textContent=!q?"Алдымен никті жаз":found?"Үйің табылды!":"Үй табылмады. TikTok-та комментке жаз!";
+ if(found){[cam.x,cam.y]=P(found.x+.5,found.y+.5,20);cam.z=1.8;$("q").blur()}
+ setTimeout(()=>$("msg").textContent="",4000);
+};
+</script>
+</body>
+</html>
